@@ -1,24 +1,37 @@
 #!/usr/bin/env python3
-"""SVG çizimini 3D baskıya hazır, perçinle birleşen ayrı parçalara çevirir.
+"""SVG, PDF ve görselleri 3D baskıya hazır, perçinle birleşen ayrı parçalara çevirir.
 
 Kullanım:  python svg2print.py cizim.svg -o cikti
 """
+if __name__ == "__main__":
+    import guncelle
+    guncelle.baslat()        # aşağıdaki kütüphaneler yüklenmeden önce çalışmalı
+
 import argparse
+import gzip
+import io
 import math
 import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import manifold3d
 import numpy as np
 import shapely
 import svgelements as svg
 import trimesh
+from shapely import affinity
 from shapely.geometry import LineString, Point, Polygon, box
+from shapely.geometry.polygon import orient
 from shapely.ops import polygonize, unary_union
+
+import gorsel
 
 MM = 25.4 / 96            # svgelements çıktısı 96 dpi pikseldir
 MIN_ALAN = 0.5            # mm²; bundan küçük kırıntılar atılır
+DESTEK_DUVAR = 0.8        # mm; destek duvarı kalınlığı
+DESTEK_ARA = 4.0          # mm; destek duvarları arası (yazıcı bu açıklığı köprüler)
 MIN_DUVAR = 1.2           # mm; perçin deliği çevresinde kalması gereken et
 PERCIN_ADI = re.compile(r"per[cç]in|rivet", re.I)
 
@@ -118,10 +131,62 @@ def cokgenler(geo):
             if isinstance(g, Polygon) and g.area >= MIN_ALAN]
 
 
+def yuvarlak_mi(bolumler):
+    """Tek, deliksiz ve daire biçimli mi? (yola çevrilmiş daireler, PDF, görsel)"""
+    if len(bolumler) != 1 or bolumler[0].interiors:
+        return False
+    g = bolumler[0]
+    x0, y0, x1, y1 = g.bounds
+    en, boy = x1 - x0, y1 - y0
+    return abs(en - boy) < 0.05 * max(en, boy) and 4 * math.pi * g.area / g.length**2 > 0.98
+
+
+def oku(dosya, genislik=None, renk=4, sayfa=1):
+    """Desteklenen herhangi bir dosyayı (parçalar, daireler) olarak okur."""
+    try:
+        veri = Path(dosya).read_bytes()
+        if veri[:2] == b"\x1f\x8b":                      # .svgz
+            veri = gzip.decompress(veri)
+        if b"%PDF-" in veri[:1024]:
+            metin, resim, sayfalar, baska = gorsel.pdf_oku(veri, sayfa)
+            if sayfalar > 1:
+                print(f"Not: PDF {sayfalar} sayfa, {sayfa}. sayfa işleniyor.")
+            if baska:
+                uyar(f"PDF'deki {baska} yazı/resim nesnesi atlandı, yalnızca çizimler işlendi.")
+            if metin:
+                return svg_oku(io.StringIO(metin), genislik)
+            return gorsel_oku(*resim, genislik, renk)
+        if b"<svg" in veri or Path(dosya).suffix.lower() in (".svg", ".svgz"):
+            return svg_oku(io.BytesIO(veri), genislik)
+        return gorsel_oku(gorsel.ac(veri), None, genislik, renk)
+    except (OSError, EOFError, ValueError) as e:
+        raise Hata(f"Dosya okunamadı: {e}") from e
+
+
+def gorsel_oku(im, mm_piksel, genislik, renk):
+    parcalar, daireler = [], []
+    for ad, k, p in gorsel.parcalara_ayir(im, renk, genislik, mm_piksel):
+        p = affinity.scale(p, k, k, origin=(0, 0)).simplify(0.05)
+        if yuvarlak_mi([p]):
+            daireler.append((daire_yap(p), len(parcalar), False, [p], ad))
+        else:
+            parcalar.append(Parca(ad, p))
+    n = len(parcalar) + len(daireler)
+    if n > 60:
+        uyar(f"Görselden {n} parça çıktı. Fotoğraf yerine düz renkli bir görsel kullanın "
+             "veya renk sayısını azaltın.")
+    return parcalar, daireler
+
+
+def daire_yap(p):
+    x0, y0, x1, y1 = p.bounds
+    return Percin((x0 + x1) / 2, (y0 + y1) / 2, 2 * math.sqrt(p.area / math.pi))
+
+
 def svg_oku(dosya, genislik=None):
     """SVG'yi (parçalar, daireler) olarak okur; ölçüler mm'dir."""
     try:
-        belge = svg.SVG.parse(str(dosya), reify=True, ppi=96)
+        belge = svg.SVG.parse(dosya, reify=True, ppi=96)
     except (OSError, SyntaxError, ValueError) as e:      # ParseError bir SyntaxError'dır
         raise Hata(f"SVG okunamadı: {e}") from e
 
@@ -138,10 +203,12 @@ def svg_oku(dosya, genislik=None):
 
     # Sayfayı kaplayan açık renkli dikdörtgen, parça değil zemindir.
     def zemin_mi(e, k):
-        return (len(elemanlar) > 1 and isinstance(e, svg.Rect)
+        return (len(elemanlar) > 1 and isinstance(e, (svg.Rect, svg.Path))
                 and belge.width and belge.height
                 and k[2] - k[0] >= 0.99 * belge.width and k[3] - k[1] >= 0.99 * belge.height
-                and e.fill.value is not None and min(e.fill.red, e.fill.green, e.fill.blue) > 230)
+                and e.fill.value is not None and min(e.fill.red, e.fill.green, e.fill.blue) > 230
+                and (isinstance(e, svg.Rect) or
+                     sum(isinstance(s, svg.Line) for s in svg.Path(e)) in (3, 4)))
 
     kalan = [(e, k) for e, k in elemanlar if not zemin_mi(e, k)]
     if len(kalan) < len(elemanlar):
@@ -167,8 +234,6 @@ def svg_oku(dosya, genislik=None):
         if yuvarlak:
             sekil_dairesi = Percin((k[0] + k[2]) / 2 * olcek, -(k[1] + k[3]) / 2 * olcek,
                                    en, etiketli)
-        elif etiketli:
-            uyar(f"'{e.id}' perçin olarak etiketli ama daire değil; parça sayıldı.")
 
         yollar = halkalar(e, olcek)
         kapali = [h for h, kap in yollar if kap or not dolgusuz]
@@ -180,6 +245,11 @@ def svg_oku(dosya, genislik=None):
             geo = unary_union([geo, *acik])
 
         bolumler = cokgenler(geo.simplify(0.02))
+        if not yuvarlak and isinstance(e, svg.Path) and yuvarlak_mi(bolumler):
+            yuvarlak, sekil_dairesi = True, daire_yap(bolumler[0])
+            sekil_dairesi.etiketli = etiketli
+        if etiketli and not yuvarlak:
+            uyar(f"'{e.id}' perçin olarak etiketli ama daire değil; parça sayıldı.")
         if yuvarlak:
             daireler.append((sekil_dairesi, len(parcalar), dolgusuz, bolumler, e.id))
             continue
@@ -318,6 +388,69 @@ def pul_modeli(cap, bosluk, siki):
     return trimesh.creation.revolve(np.array(profil), sections=64)
 
 
+def prizma(sekil, z0, z1):
+    """Çokgeni z0-z1 arasında kabartır; sonuç her zaman kapalı katıdır."""
+    sekil = orient(sekil)                                # dış halka artı, delikler eksi yönlü
+    halka = [np.asarray(h.coords)[:-1] for h in (sekil.exterior, *sekil.interiors)]
+    return manifold3d.Manifold.extrude(manifold3d.CrossSection(halka), z1 - z0).translate((0, 0, z0))
+
+
+def aga_cevir(kati):
+    ag = kati.to_mesh()
+    return trimesh.Trimesh(ag.vert_properties[:, :3], ag.tri_verts, process=False)
+
+
+def destek_sekli(bolge):
+    """Bölgeyi taşıyan, elle kırılabilir ince duvarların üstten görünüşü."""
+    x0, y0, x1, y1 = bolge.bounds
+    n = max(1, math.ceil((x1 - x0 - DESTEK_DUVAR) / DESTEK_ARA))
+    xler = np.linspace(x0 + DESTEK_DUVAR, x1 - DESTEK_DUVAR, n + 1)
+    duvar = [box(x - DESTEK_DUVAR / 2, y0, x + DESTEK_DUVAR / 2, y1) for x in xler]
+    orta = (y0 + y1) / 2                                 # duvarları birbirine bağlar
+    duvar.append(box(x0, orta - DESTEK_DUVAR / 2, x1, orta + DESTEK_DUVAR / 2))
+    return bolge.intersection(unary_union(duvar))
+
+
+def destekler(katilar):
+    """Altı boş kalan yerler için (çokgen, z0, z1) destekleri üretir.
+
+    Her destek, altındaki en yakın katıdan (yoksa tabladan) başlar.
+    """
+    sonuc = []
+    for sekil, z0, _ in katilar:
+        if z0 <= 0:
+            continue
+        alttakiler = sorted((k for k in katilar if k[1] < z0 and k[0].intersects(sekil)),
+                            key=lambda k: -k[2])
+        bos = sekil
+        for alt, _, ust in [*alttakiler, (sekil, 0, 0)]:
+            bolge = bos.intersection(alt)
+            bos = bos.difference(alt)
+            if ust >= z0:
+                continue                                 # doğrudan bunun üstünde duruyor
+            for b in cokgenler(bolge.buffer(-0.3).buffer(0.3)):
+                for d in cokgenler(destek_sekli(b)):
+                    sonuc.append((d, ust, z0))
+    return sonuc
+
+
+def destekli_montaj(parcalar, percinler, kalinlik):
+    """Birleşik halin tek katı modeli; havada kalan yerlerin altı desteklidir."""
+    katilar = [(p.sekil, p.kat * kalinlik, (p.kat + 1) * kalinlik) for p in parcalar]
+    for v in percinler:
+        alt, ust = v.katlar
+        z0, z1, h = alt * kalinlik, (ust + 1) * kalinlik, bas_yuksekligi(v.cap)
+        katilar.append((v.merkez.buffer(v.cap / 2 + 0.05), z0, z1))
+        bas = v.merkez.buffer(bas_capi(v.cap) / 2)
+        katilar.append((bas, z1, z1 + h))
+        if z0 > 0:                                       # en alttaki baş tablaya girmesin
+            katilar.append((bas, max(0, z0 - h), z0))
+    destek = destekler(katilar)
+    govde = manifold3d.Manifold.batch_boolean(
+        [prizma(*k) for k in katilar + destek], manifold3d.OpType.Add)
+    return aga_cevir(govde), len(destek)
+
+
 def dosya_adi(ad):
     return re.sub(r"[^\w-]+", "_", ad).strip("_")[:40] or "parca"
 
@@ -350,9 +483,9 @@ def yaz_3mf(modeller, yol):
 
 
 def uret(dosya, cikti, kalinlik=3.0, genislik=None, bosluk=0.4, siki=0.1,
-         percin_max=8.0, oto_cap=None, tabla=220.0):
-    """Bütün akış: SVG -> STL dosyaları + tabla ve montaj 3MF'leri."""
-    parcalar, percinler, delik = kurgula(*svg_oku(dosya, genislik), percin_max, oto_cap)
+         percin_max=8.0, oto_cap=None, tabla=220.0, renk=4, sayfa=1):
+    """Bütün akış: çizim -> STL dosyaları + tabla ve montaj 3MF'leri."""
+    parcalar, percinler, delik = kurgula(*oku(dosya, genislik, renk, sayfa), percin_max, oto_cap)
     for v in percinler:
         if v.cap - bosluk < 1:
             raise Hata(f"{v.cap:.2f} mm perçin bu boşlukla basılamayacak kadar ince; "
@@ -360,32 +493,25 @@ def uret(dosya, cikti, kalinlik=3.0, genislik=None, bosluk=0.4, siki=0.1,
 
     cikti = Path(cikti)
     cikti.mkdir(parents=True, exist_ok=True)
-    adet, montaj, tekil = [], [], {}
+    adet, tekil = [], {}
 
     for i, p in enumerate(parcalar, 1):
         ad = f"parca_{i:02d}_{dosya_adi(p.ad)}"
-        m = trimesh.creation.extrude_polygon(p.sekil, kalinlik, engine="earcut")
+        m = aga_cevir(prizma(p.sekil, 0, kalinlik))
         tekil[ad] = [m, 1]
         adet.append((ad, m))
-        ust = m.copy()
-        ust.apply_translation([0, 0, p.kat * kalinlik])
-        montaj.append((ad, ust))
 
     for i, v in enumerate(percinler, 1):
         alt, ust = v.katlar
         yigin = (ust - alt + 1) * kalinlik
-        h = bas_yuksekligi(v.cap)
-        z = alt * kalinlik - h
-        for ad, m, dz in (
-                (f"percin_d{v.cap:.1f}_L{yigin:g}", percin_modeli(v.cap, yigin, bosluk), 0),
-                (f"pul_d{v.cap:.1f}", pul_modeli(v.cap, bosluk, siki), h + yigin + bosluk)):
+        for ad, m in ((f"percin_d{v.cap:.1f}_L{yigin:g}", percin_modeli(v.cap, yigin, bosluk)),
+                      (f"pul_d{v.cap:.1f}", pul_modeli(v.cap, bosluk, siki))):
             tekil.setdefault(ad, [m, 0])[1] += 1
             adet.append((f"{ad}_{i:02d}", m))
-            yerinde = m.copy()
-            yerinde.apply_translation([v.x, v.y, z + dz])
-            montaj.append((f"{ad}_{i:02d}", yerinde))
 
-    bozuk = [ad for ad, (m, _) in tekil.items() if not (m.is_watertight and m.volume > 0)]
+    montaj, destek = destekli_montaj(parcalar, percinler, kalinlik)
+    bozuk = [ad for ad, (m, _) in [*tekil.items(), ("montaj_destekli", (montaj, 1))]
+             if not (m.is_watertight and m.volume > 0)]
     if bozuk:
         uyar(f"Kapalı katı olmayan model: {', '.join(bozuk)}. Dilimleyicide onarın.")
 
@@ -396,9 +522,10 @@ def uret(dosya, cikti, kalinlik=3.0, genislik=None, bosluk=0.4, siki=0.1,
     tablalar = tablaya_diz(adet, tabla)
     for i, t in enumerate(tablalar, 1):
         yaz_3mf(t, cikti / f"tabla_{i}.3mf")
-    yaz_3mf(montaj, cikti / "montaj_onizleme.3mf")
+    yaz_3mf([("montaj_destekli", montaj)], cikti / "montaj_destekli.3mf")
     print(f"  tabla_1..{len(tablalar)}.3mf  (baskıya dizilmiş)\n"
-          f"  montaj_onizleme.3mf  (birleşmiş hali, yalnızca bakmak için)\nKlasör: {cikti}")
+          f"  montaj_destekli.3mf  (birleşik tek parça, {destek} destek; perçinler dönmez)\n"
+          f"Klasör: {cikti}")
     return parcalar, percinler, adet, montaj
 
 
@@ -413,9 +540,18 @@ def negatif_degil(s):
     return 0.0 if float(s) == 0 else pozitif(s)
 
 
+def sayi(s):
+    n = int(s)
+    if n < 1:
+        raise argparse.ArgumentTypeError("en az 1 olmalı")
+    return n
+
+
 def main(argv=None):
-    a = argparse.ArgumentParser(description="SVG'den perçinli, 3D basılabilir parçalar üretir.")
-    a.add_argument("svg")
+    a = argparse.ArgumentParser(
+        description="SVG, PDF ve görsellerden perçinli, 3D basılabilir parçalar üretir.",
+        epilog="--guncelleme-yok: açılıştaki güncelleme ve kütüphane kurulumunu atlar.")
+    a.add_argument("dosya", help="SVG, PDF, PNG, JPG, WEBP, HEIC, GIF, BMP, TIFF...")
     a.add_argument("-o", "--cikti", default="cikti", help="çıktı klasörü (varsayılan: cikti)")
     a.add_argument("-k", "--kalinlik", type=pozitif, default=3.0, help="parça kalınlığı mm (3)")
     a.add_argument("-g", "--genislik", type=pozitif, help="çizimi bu toplam genişliğe ölçekle (mm)")
@@ -426,10 +562,12 @@ def main(argv=None):
     a.add_argument("--oto-percin", type=pozitif, metavar="CAP",
                    help="perçinsiz üst üste binen parçalara bu çapta perçin ekle")
     a.add_argument("--tabla", type=pozitif, default=220.0, help="yazıcı tablası kenarı mm (220)")
+    a.add_argument("--renk", type=sayi, default=4, help="görselde ayrılacak en çok renk (4)")
+    a.add_argument("--sayfa", type=sayi, default=1, help="işlenecek PDF sayfası (1)")
     s = a.parse_args(argv)
     try:
-        uret(s.svg, s.cikti, s.kalinlik, s.genislik, s.bosluk, s.siki,
-             s.percin_max, s.oto_percin, s.tabla)
+        uret(s.dosya, s.cikti, s.kalinlik, s.genislik, s.bosluk, s.siki,
+             s.percin_max, s.oto_percin, s.tabla, s.renk, s.sayfa)
     except Hata as e:
         sys.exit(f"HATA: {e}")
 

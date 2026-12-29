@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""svg2print için basit pencere:  python arayuz.py [cizim.svg]"""
+"""svg2print için basit pencere:  python arayuz.py [cizim.svg|pdf|png...]"""
 import contextlib
 import io
 import os
@@ -9,9 +9,23 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
 
+try:
+    if __name__ == "__main__":
+        import guncelle
+        guncelle.baslat()    # aşağıdaki kütüphaneler yüklenmeden önce çalışmalı
+except SystemExit as e:
+    if isinstance(e.code, str):                          # terminalsiz açılışta da görünsün
+        from tkinter import messagebox
+        tk.Tk().withdraw()
+        messagebox.showerror("svg2print", e.code)
+    raise
+
 import svg2print as s
 
 RENKLER = ["#4a6fa5", "#e0a030", "#b04040", "#4f9d69", "#8a63b0", "#3aa6a6", "#c0678f"]
+
+UZANTILAR = " ".join(f"*.{u}" for u in (
+    "svg svgz pdf png jpg jpeg jfif webp heic heif avif gif bmp tif tiff ico tga psd jp2 ppm").split())
 
 # anahtar, etiket, varsayılan, boş bırakılabilir mi, sıfır olabilir mi
 AYARLAR = [
@@ -22,6 +36,8 @@ AYARLAR = [
     ("bosluk", "Mil-delik boşluğu (mm)", "0.4", False, True),
     ("siki", "Pul-mil boşluğu (mm)", "0.1", False, True),
     ("tabla", "Yazıcı tablası kenarı (mm)", "220", False, False),
+    ("renk", "Görseldeki en çok renk", "4", False, False),
+    ("sayfa", "PDF sayfası", "1", False, False),
 ]
 
 
@@ -39,7 +55,7 @@ class Arayuz(ttk.Frame):
 
         sol = ttk.Frame(self)
         sol.grid(row=0, column=0, sticky="ns", padx=(0, 10))
-        for etiket, degisken, komut in (("SVG dosyası", self.dosya, self.dosya_sec),
+        for etiket, degisken, komut in (("Çizim (SVG, PDF, görsel)", self.dosya, self.dosya_sec),
                                         ("Çıktı klasörü", self.cikti, self.klasor_sec)):
             ttk.Label(sol, text=etiket).pack(anchor="w")
             satir = ttk.Frame(sol)
@@ -47,8 +63,10 @@ class Arayuz(ttk.Frame):
             ttk.Entry(satir, textvariable=degisken, width=30).pack(side="left", fill="x", expand=True)
             ttk.Button(satir, text="Seç…", command=komut).pack(side="left", padx=(4, 0))
         for anahtar, etiket, *_ in AYARLAR:
-            ttk.Label(sol, text=etiket).pack(anchor="w")
-            ttk.Entry(sol, textvariable=self.alan[anahtar]).pack(fill="x", pady=(0, 6))
+            satir = ttk.Frame(sol)
+            satir.pack(fill="x", pady=3)
+            ttk.Label(satir, text=etiket).pack(side="left")
+            ttk.Entry(satir, textvariable=self.alan[anahtar], width=7).pack(side="right", padx=(8, 0))
         ttk.Button(sol, text="Önizle", command=self.onizle).pack(fill="x", pady=(8, 4))
         ttk.Button(sol, text="Dosyaları üret", command=self.uret).pack(fill="x")
         self.ac = ttk.Button(sol, text="Çıktı klasörünü aç", command=self.klasor_ac, state="disabled")
@@ -59,11 +77,12 @@ class Arayuz(ttk.Frame):
         self.tuval.bind("<Configure>", lambda _: self.ciz())
         self.kayit = tk.Text(self, height=7, state="disabled", wrap="word")
         self.kayit.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
-        self.yaz("Bir SVG dosyası seçin.")
+        self.yaz("Bir SVG, PDF veya görsel seçin.")
 
     # ---- dosya seçimi
     def dosya_sec(self):
-        yol = filedialog.askopenfilename(filetypes=[("SVG", "*.svg"), ("Tüm dosyalar", "*")])
+        yol = filedialog.askopenfilename(filetypes=[
+            ("Çizim ve görseller", UZANTILAR), ("Tüm dosyalar", "*")])
         if yol:
             self.dosya_ayarla(yol)
 
@@ -93,7 +112,9 @@ class Arayuz(ttk.Frame):
                 sonuc[anahtar] = None
                 continue
             try:
-                sonuc[anahtar] = (s.negatif_degil if sifir else s.pozitif)(metin)
+                sonuc[anahtar] = (
+                    s.sayi if anahtar in ("renk", "sayfa") else
+                    s.negatif_degil if sifir else s.pozitif)(metin)
             except (ValueError, s.argparse.ArgumentTypeError):
                 raise s.Hata(f"'{etiket}' için geçerli bir sayı yazın.") from None
         return sonuc
@@ -106,7 +127,7 @@ class Arayuz(ttk.Frame):
         with contextlib.redirect_stdout(tampon), contextlib.redirect_stderr(tampon):
             try:
                 if not self.dosya.get().strip():
-                    raise s.Hata("Önce bir SVG dosyası seçin.")
+                    raise s.Hata("Önce bir dosya seçin.")
                 self.kurgu = is_(self.ayarlar())
                 tamam = True
             except s.Hata as e:
@@ -123,7 +144,7 @@ class Arayuz(ttk.Frame):
     def onizle(self):
         def is_(a):
             parcalar, percinler, delik = s.kurgula(
-                *s.svg_oku(self.dosya.get(), a["genislik"]), a["percin_max"], a["oto_cap"])
+                *s.oku(self.dosya.get(), a["genislik"], a["renk"], a["sayfa"]), a["percin_max"], a["oto_cap"])
             print(f"Önizleme: {len(parcalar)} parça, {len(percinler)} perçin, {delik} düz delik. "
                   "Henüz dosya yazılmadı.")
             return parcalar, percinler

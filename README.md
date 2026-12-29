@@ -4,7 +4,7 @@
 
 ## English
 
-Turns an SVG drawing into **separate, 3D-printable parts** joined by rivets.
+Turns SVG drawings, PDFs and images into **separate, 3D-printable parts** joined by rivets.
 Output is STL and 3MF. The program's window and messages are in Turkish.
 
 ### Installing Python (if you don't have it)
@@ -44,7 +44,8 @@ sudo apt install python3 python3-pip python3-venv python3-tk
 1. On the GitHub page choose **Code → Download ZIP** and extract it.
 2. Open a terminal in the extracted folder, the one that contains `arayuz.py`.
    On Windows: open the folder, click the address bar, type `cmd`, press Enter.
-3. Install the required packages.
+3. Install the required packages. On Windows you can skip this: the program installs them
+   the first time it starts.
 
    Windows:
    ```
@@ -77,7 +78,7 @@ With a window (easiest):
 python arayuz.py
 ```
 
-Pick your SVG with **Seç…** (Choose), check the parts and rivets (red rings) in the preview,
+Pick your drawing or image with **Seç…** (Choose), check the parts and rivets (red rings) in the preview,
 then press **Dosyaları üret** (Generate files). **Önizle** refreshes the preview after you change a setting.
 
 From the command line:
@@ -85,6 +86,25 @@ From the command line:
 ```
 python svg2print.py ornek/kol.svg -o cikti
 ```
+
+### Supported files
+
+| Type | How it is read |
+|---|---|
+| SVG, SVGZ | Shapes exactly as drawn |
+| PDF with drawings | Shapes exactly as drawn, at real size. Text and pictures on such a page are skipped. Choose the page with `--sayfa` |
+| Scanned PDF | Read as an image, at real size |
+| PNG, JPG, WEBP, HEIC, AVIF, GIF, BMP, TIFF, ICO, TGA, PSD, JP2... | Each colour area becomes a part. The longest side is 100 mm unless you set `-g` |
+
+Images work best with a few flat colours on a plain or transparent background; photos break into hundreds of pieces.
+A colour surrounded by another one is placed on top of it. An image doesn't show what lies underneath,
+so rivets between overlapping arms need an SVG or PDF. To rivet stacked colours, use `--oto-percin`.
+
+### Updates
+
+Every time the program or its window starts, it gets the newest version from GitHub and installs missing packages.
+Without an internet connection both steps are skipped. If you edited program files in a ZIP copy, your versions are kept in `yedek/`.
+A git copy is updated only on the `main` branch with no local changes. To skip: `--guncelleme-yok`.
 
 ### How to draw the SVG
 
@@ -104,7 +124,7 @@ python svg2print.py ornek/kol.svg -o cikti
 | `percin_dDIAMETER_LLENGTH.stl` | Rivet with a head (the number needed is printed on screen) |
 | `pul_dDIAMETER.stl` | Locking cap that presses onto the end of the rivet |
 | `tabla_N.3mf` | Everything in the right quantity, laid out as separate objects: **print this** |
-| `montaj_onizleme.3mf` | Assembled view, not for printing |
+| `montaj_destekli.3mf` | The assembled model as one solid piece. Thin break-away walls support everything that would hang in the air. Rivets don't turn in this one |
 
 Assembly: push the rivet through from below and press the cap onto its end. Parts turn around the rivet.
 Use two rivets for a rigid joint.
@@ -120,14 +140,17 @@ Use two rivets for a rigid joint.
 | `--percin-max` | 8 | Circles up to this diameter count as rivets or holes; 0 means only labelled ones |
 | `--oto-percin DIAMETER` | – | Adds rivets to overlapping parts that have none |
 | `--tabla` | 220 | Side length of the printer bed (mm) |
+| `--renk` | 4 | Most colours to separate in an image |
+| `--sayfa` | 1 | PDF page |
 
-Tests: first `python -m pip install pytest`, then `python -m pytest`
+Tests: first `python -m pip install pytest`, then `python -m pytest`.
+When releasing to `main`, increase `SURUM` in `guncelle.py`; ZIP copies update only when it grows.
 
 ---
 
 ## Türkçe
 
-SVG çizimini 3D yazıcıda basılabilir, perçinle birleşen **ayrı parçalara** çevirir.
+SVG çizimlerini, PDF'leri ve görselleri 3D yazıcıda basılabilir, perçinle birleşen **ayrı parçalara** çevirir.
 Çıktılar STL ve 3MF'dir.
 
 ### Python kurulumu (bilgisayarınızda yoksa)
@@ -168,7 +191,7 @@ sudo apt install python3 python3-pip python3-venv python3-tk
 1. GitHub sayfasında **Code → Download ZIP** ile indirip ZIP'i açın.
 2. Çıkan klasörde, yani `arayuz.py` dosyasının bulunduğu yerde bir terminal açın.
    Windows'ta: klasörü açın, adres çubuğuna tıklayıp `cmd` yazın ve Enter'a basın.
-3. Gerekli paketleri kurun.
+3. Gerekli paketleri kurun. Windows'ta bu adımı atlayabilirsiniz: program ilk açılışta kendisi kurar.
 
    Windows:
    ```
@@ -205,7 +228,26 @@ Windows'ta bu sayfadaki `python` yerine `py` yazın.
 python arayuz.py
 ```
 
-SVG'yi seçin, önizlemede parçaları ve perçinleri (kırmızı halka) kontrol edin, "Dosyaları üret"e basın.
+Çizimi veya görseli seçin, önizlemede parçaları ve perçinleri (kırmızı halka) kontrol edin, "Dosyaları üret"e basın.
+
+### Desteklenen dosyalar
+
+| Tür | Nasıl okunur? |
+|---|---|
+| SVG, SVGZ | Şekiller çizildiği gibi |
+| Çizim içeren PDF | Şekiller çizildiği gibi, gerçek ölçüsünde. Bu sayfalardaki yazı ve resimler atlanır. Sayfa `--sayfa` ile seçilir |
+| Taranmış PDF | Görsel olarak, gerçek ölçüsünde |
+| PNG, JPG, WEBP, HEIC, AVIF, GIF, BMP, TIFF, ICO, TGA, PSD, JP2... | Her renk bölgesi bir parça olur. `-g` verilmezse uzun kenar 100 mm'dir |
+
+Görsellerde en iyi sonucu düz veya saydam zemin üzerinde az sayıda düz renk verir; fotoğraflar yüzlerce parçaya bölünür.
+Başka bir rengin içinde kalan renk onun üstüne konur. Görselde alttaki parçanın devamı görünmediği için
+üst üste binen kolları perçinlemek istiyorsanız SVG veya PDF kullanın. Üst üste konan renkleri `--oto-percin` perçinler.
+
+### Güncelleme
+
+Program veya penceresi her açıldığında GitHub'daki yeni sürümü alır ve eksik kütüphaneleri kurar.
+İnternet yoksa iki adım da atlanır. ZIP kopyasında program dosyalarını değiştirdiyseniz eski halleri `yedek/` klasöründe kalır.
+Git kopyası yalnız `main` dalında ve yerel değişiklik yokken güncellenir. Atlamak için: `--guncelleme-yok`.
 
 ### SVG nasıl çizilmeli?
 
@@ -225,7 +267,7 @@ SVG'yi seçin, önizlemede parçaları ve perçinleri (kırmızı halka) kontrol
 | `percin_dÇAP_LBOY.stl` | Başlı perçin (kaç adet gerektiği ekrana yazılır) |
 | `pul_dÇAP.stl` | Perçinin ucuna sıkı geçen kilit pulu |
 | `tabla_N.3mf` | Hepsi gereken adette, tablaya dizilmiş ayrı nesneler: **bunu basın** |
-| `montaj_onizleme.3mf` | Birleşmiş görünüm, basmak için değildir |
+| `montaj_destekli.3mf` | Birleşik hali, tek katı parça olarak. Havada kalan yerlerin altında elle kırılabilen ince destek duvarları vardır. Bunda perçinler dönmez |
 
 Montaj: perçini alttan geçirin, ucuna pulu bastırın. Parçalar perçin etrafında döner.
 Sabit kalması için iki perçin kullanın.
@@ -241,5 +283,8 @@ Sabit kalması için iki perçin kullanın.
 | `--percin-max` | 8 | Bu çapa kadar daireler perçin veya delik sayılır; 0 ise yalnız etiketliler |
 | `--oto-percin ÇAP` | – | Perçin çizilmemiş, üst üste binen parçalara kendisi perçin ekler |
 | `--tabla` | 220 | Yazıcı tablasının kenarı (mm) |
+| `--renk` | 4 | Görselde ayrılacak en çok renk |
+| `--sayfa` | 1 | PDF sayfası |
 
-Test: önce `python -m pip install pytest`, sonra `python -m pytest`
+Test: önce `python -m pip install pytest`, sonra `python -m pytest`.
+`main`'e yeni sürüm koyarken `guncelle.py` içindeki `SURUM` değerini artırın; ZIP kopyaları ancak o zaman güncellenir.

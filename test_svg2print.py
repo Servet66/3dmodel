@@ -1,3 +1,4 @@
+import manifold3d
 import numpy as np
 import pytest
 import trimesh
@@ -28,13 +29,29 @@ def test_percinli_iki_parca(tmp_path):
     for f in stl:
         m = trimesh.load(f)
         assert m.is_watertight and m.volume > 0 and m.bounds[0][2] == pytest.approx(0)
-    # Montaj ölçüleri: baş + 2 kat + boşluk + pul; mil delikten ince
     mil = dict(adet)["percin_d5.0_L6_01"]
     assert mil.extents[2] == pytest.approx(1.5 + 6 + .4 + 1.5)
-    m = dict(montaj)
-    assert m["percin_d5.0_L6_01"].bounds[0][2] == pytest.approx(-1.5)
-    assert m["pul_d5.0_01"].bounds[0][2] == pytest.approx(6.4)
-    assert m["pul_d5.0_01"].bounds[1][2] == pytest.approx(m["percin_d5.0_L6_01"].bounds[1][2])
+
+
+def desteksiz_alan(m, z):
+    """z düzeyinde başlayan malzemenin, altındaki malzemeden 2 mm'den uzak kısmı."""
+    k = manifold3d.Manifold(manifold3d.Mesh(m.vertices.astype("f4"), m.faces.astype("u4")))
+    alt = k.slice(z - .05).offset(2.1, manifold3d.JoinType.Round)
+    return (k.slice(z + .05) - alt).area()
+
+
+KOPRU = ('<rect id="a" x="0" y="0" width="20" height="20"/><rect id="b" x="60" y="0" width="20" height="20"/>'
+         '<rect id="k" x="5" y="5" width="70" height="10"/>')
+
+
+@pytest.mark.parametrize("icerik", [IKI + DAIRE, KOPRU,
+    KOPRU + '<rect x="60" y="0" width="20" height="30"/>'])
+def test_montajda_havada_yer_kalmaz(tmp_path, icerik):
+    parcalar, _, _, m = calistir(tmp_path, icerik)
+    assert m.is_watertight and m.bounds[0][2] == pytest.approx(0)
+    for kat in {p.kat for p in parcalar} - {0}:
+        assert desteksiz_alan(m, kat * 3) < 0.1
+    assert len(list(trimesh.load(tmp_path / "c/montaj_destekli.3mf").geometry)) == 1
 
 
 def test_tabla_3mf_ayri_nesneler_ve_cakismaz(tmp_path):
@@ -112,3 +129,9 @@ def test_cizgi_kalinligi_dondurulunce_korunur(tmp_path, sekil):
     p, *_ = calistir(tmp_path, sekil % 'fill="none" stroke="red" stroke-width="2" transform="translate(50 10) rotate(90) scale(2)"')
     x0, _, x1, _ = p[0].sekil.bounds
     assert x1 - x0 == pytest.approx(4, abs=.05)
+
+
+def test_montaj_testi_desteksizi_yakalar(tmp_path, monkeypatch):
+    monkeypatch.setattr(s, "destekler", lambda k: [])
+    *_, m = calistir(tmp_path, KOPRU)
+    assert desteksiz_alan(m, 3) > 100

@@ -3,5 +3,10 @@ shapely>=2.1
 svgelements
 trimesh>=4.0
 mapbox-earcut
+manifold3d
 networkx
 lxml
+pillow>=10.1
+pillow-heif
+pypdfium2>=4.30
+contourpy
