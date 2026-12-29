@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="150mm" height="90mm" viewBox="0 0 150 90">
+  <!-- Üç parçalı eklemli kol: sonra çizilen parça üstte kalır -->
+  <path id="taban" fill="#4a6fa5" d="M10 55 h50 a10 10 0 0 1 0 25 h-50 z M20 62 v10 h12 v-10 z"/>
+  <rect id="kol" fill="#e0a030" x="50" y="58" width="75" height="18" rx="9" transform="rotate(-35 60 67)"/>
+  <path id="kanca" fill="#b04040" d="M100 25 h30 a12 12 0 0 1 0 24 h-6 v-8 h6 a4 4 0 0 0 0 -8 h-10 v12 h-20 z"/>
+  <!-- Perçinler: üst üste binen parçaların üzerine konan küçük daireler -->
+  <circle id="percin-1" cx="60" cy="67" r="2.5"/>
+  <circle id="percin-2" cx="107" cy="34" r="2.5"/>
+</svg>
