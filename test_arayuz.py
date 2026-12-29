@@ -1,4 +1,5 @@
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -6,40 +7,92 @@ import pytest
 tk = pytest.importorskip("tkinter")
 import arayuz
 
+ORNEK = Path(__file__).parent / "ornek/kol.svg"
+
+
+def bekle(u):
+    """Arka plandaki iş ve bekleyen önizleme bitene kadar pencereyi işletir."""
+    son = time.time() + 20
+    while u.mesgul or u.zamanlayici or u.bekleyen:
+        assert time.time() < son, "iş bitmedi"
+        u.update()
+        time.sleep(.01)
+    u.update()
+
 
 @pytest.fixture
-def uyg(tmp_path):
+def bos():
     try:
         pencere = tk.Tk()
     except tk.TclError:
         pytest.skip("ekran yok")
     u = arayuz.Arayuz(pencere)
     pencere.update()
-    shutil.copy(Path(__file__).parent / "ornek/kol.svg", tmp_path / "kol.svg")
-    u.dosya_ayarla(tmp_path / "kol.svg")
     yield u
     pencere.destroy()
 
 
+@pytest.fixture
+def uyg(bos, tmp_path):
+    shutil.copy(ORNEK, tmp_path / "kol.svg")
+    bos.dosya_ayarla(tmp_path / "kol.svg")
+    bekle(bos)
+    return bos
+
+
+def notlar(u):
+    return u.kayit.get("1.0", "end")
+
+
+def test_dosyasiz_acilis(bos):
+    assert bos.uret_dugme.instate(["disabled"])
+    assert any("seçin" in bos.tuval.itemcget(i, "text") for i in bos.tuval.find_all()
+               if bos.tuval.type(i) == "text")
+
+
 def test_onizleme_dosya_yazmaz(uyg):
-    assert "3 parça, 2 perçin" in uyg.kayit.get("1.0", "end")
-    assert uyg.tuval.find_all() and not Path(uyg.cikti.get()).exists()
+    assert uyg.durum["text"] == "3 parça, 2 perçin"
+    assert uyg.boyut["text"] == "132,0 x 55,0 mm"
+    assert [p.renk for p in uyg.kurgu[0]] == ["#4a6fa5", "#e0a030", "#b04040"]
+    assert not Path(uyg.cikti.get()).exists() and not uyg.ac.winfo_ismapped()
 
 
 def test_uret_ayarlari_kullanir(uyg):
     uyg.alan["kalinlik"].set("4,5")                      # virgüllü ondalık
-    assert uyg.uret()
+    uyg.uret()
+    bekle(uyg)
     assert (Path(uyg.cikti.get()) / "percin_d5.0_L9.stl").exists()
-    assert str(uyg.ac["state"]) == "normal"
+    assert uyg.ac.winfo_ismapped() and "oluşturuldu" in uyg.durum["text"]
+
+
+def test_ayar_degisince_onizleme_yenilenir(uyg):
+    uyg.alan["genislik"].set("66")
+    bekle(uyg)
+    assert uyg.boyut["text"].startswith("66,0")
 
 
 @pytest.mark.parametrize("deger", ["abc", "", "-1", "0", "nan"])
 def test_gecersiz_ayar_mesaj_verir(uyg, deger):
     uyg.alan["kalinlik"].set(deger)
-    assert not uyg.uret()
-    assert "Parça kalınlığı" in uyg.kayit.get("1.0", "end")
+    uyg.uret()
+    bekle(uyg)
+    assert "Parça kalınlığı" in notlar(uyg) and not Path(uyg.cikti.get()).exists()
 
 
-def test_eksik_dosya(uyg):
-    uyg.dosya.set("yok.svg")
-    assert not uyg.onizle() and "HATA" in uyg.kayit.get("1.0", "end")
+def test_is_surerken_istenen_onizleme_kaybolmaz(uyg):
+    uyg.onizle()
+    uyg.alan["genislik"].set("44")
+    uyg.onizle()
+    bekle(uyg)
+    assert uyg.boyut["text"].startswith("44,0")
+
+
+def test_ture_gore_ayarlar(uyg, tmp_path):
+    assert not uyg.gorsel.winfo_ismapped() and not uyg.pdf.winfo_ismapped()
+    uyg.dosya_ayarla(tmp_path / "yok.png")
+    bekle(uyg)
+    assert uyg.gorsel.winfo_ismapped() and not uyg.pdf.winfo_ismapped()
+    assert "okunamadı" in notlar(uyg) and not uyg.kurgu[0]
+    uyg.dosya_ayarla(tmp_path / "yok.pdf")
+    bekle(uyg)
+    assert uyg.pdf.winfo_ismapped()

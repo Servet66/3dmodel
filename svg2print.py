@@ -50,6 +50,7 @@ class Parca:
     sekil: Polygon
     cizgisel: bool = False   # dolgusuz çizilmiş (lazer kesim tarzı kontur)
     kat: int = 0
+    renk: str | None = None  # çizimdeki dolgu rengi, yalnız önizleme için
 
 
 @dataclass
@@ -59,6 +60,7 @@ class Percin:
     cap: float               # delik çapı (mm)
     etiketli: bool = False
     parcalar: list = field(default_factory=list)
+    renk: str | None = None
 
     @property
     def merkez(self):
@@ -168,9 +170,11 @@ def gorsel_oku(im, mm_piksel, genislik, renk):
     for ad, k, p in gorsel.parcalara_ayir(im, renk, genislik, mm_piksel):
         p = affinity.scale(p, k, k, origin=(0, 0)).simplify(0.05)
         if yuvarlak_mi([p]):
-            daireler.append((daire_yap(p), len(parcalar), False, [p], ad))
+            daire = daire_yap(p)
+            daire.renk = "#" + ad[5:]                    # ad: renk_rrggbb
+            daireler.append((daire, len(parcalar), False, [p], ad))
         else:
-            parcalar.append(Parca(ad, p))
+            parcalar.append(Parca(ad, p, renk="#" + ad[5:]))
     n = len(parcalar) + len(daireler)
     if n > 60:
         uyar(f"Görselden {n} parça çıktı. Fotoğraf yerine düz renkli bir görsel kullanın "
@@ -250,11 +254,13 @@ def svg_oku(dosya, genislik=None):
             sekil_dairesi.etiketli = etiketli
         if etiketli and not yuvarlak:
             uyar(f"'{e.id}' perçin olarak etiketli ama daire değil; parça sayıldı.")
+        boya = None if dolgusuz else f"#{e.fill.red:02x}{e.fill.green:02x}{e.fill.blue:02x}"
         if yuvarlak:
+            sekil_dairesi.renk = boya
             daireler.append((sekil_dairesi, len(parcalar), dolgusuz, bolumler, e.id))
             continue
         for b in bolumler:
-            parcalar.append(Parca(e.id or "parca", b, dolgusuz))
+            parcalar.append(Parca(e.id or "parca", b, dolgusuz, renk=boya))
     return parcalar, daireler
 
 
@@ -280,7 +286,7 @@ def kurgula(parcalar, daireler, percin_max=8.0, oto_cap=None):
         if daire.etiketli or daire.cap <= percin_max:
             kucuk.insert(0, (daire, bolumler, dolgusuz, ad))
         else:
-            parcalar[sira:sira] = [Parca(ad or "daire", b, dolgusuz) for b in bolumler]
+            parcalar[sira:sira] = [Parca(ad or "daire", b, dolgusuz, renk=daire.renk) for b in bolumler]
 
     # Dolgusuz bir kontur başka bir dolgusuz konturun içindeyse deliktir.
     delikler = [p for p in parcalar if p.cizgisel and any(
@@ -304,7 +310,7 @@ def kurgula(parcalar, daireler, percin_max=8.0, oto_cap=None):
         elif daire.etiketli:
             uyar(f"({daire.x:.1f}, {-daire.y:.1f}) mm'deki perçin hiçbir parçaya denk gelmiyor.")
         else:
-            parcalar += [Parca(ad or "daire", b, dolgusuz) for b in bolumler]
+            parcalar += [Parca(ad or "daire", b, dolgusuz, renk=daire.renk) for b in bolumler]
 
     if not parcalar:
         raise Hata("Basılacak parça bulunamadı (kapalı veya dolgulu şekil yok).")
@@ -358,7 +364,7 @@ def kurgula(parcalar, daireler, percin_max=8.0, oto_cap=None):
         if len(bolum) != 1:
             uyar(f"'{p.ad}' delikler yüzünden {len(bolum)} parçaya bölündü.")
         for b in bolum:
-            son.append(Parca(p.ad, b, p.cizgisel, p.kat))
+            son.append(Parca(p.ad, b, p.cizgisel, p.kat, p.renk))
     return son, percinler, len(vida)
 
 
@@ -489,7 +495,7 @@ def uret(dosya, cikti, kalinlik=3.0, genislik=None, bosluk=0.4, siki=0.1,
     for v in percinler:
         if v.cap - bosluk < 1:
             raise Hata(f"{v.cap:.2f} mm perçin bu boşlukla basılamayacak kadar ince; "
-                       "çizimi --genislik ile büyütün.")
+                       "genişliği artırın.")
 
     cikti = Path(cikti)
     cikti.mkdir(parents=True, exist_ok=True)

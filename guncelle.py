@@ -15,7 +15,7 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-SURUM = 1                 # main'e her yeni sürüm konduğunda bir artırın
+SURUM = 2                 # main'e her yeni sürüm konduğunda bir artırın
 DEPO = "Servet66/3dmodel"
 KLASOR = Path(__file__).resolve().parent
 ATLA = "--guncelleme-yok"
