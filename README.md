@@ -10,6 +10,16 @@ pip install -r requirements.txt
 python svg2print.py ornek/kol.svg -o cikti
 ```
 
+### Pencereli kullanım
+
+```
+python arayuz.py
+```
+
+SVG'yi seçin, önizlemede parçaları ve perçinleri (kırmızı halka) kontrol edin, "Dosyaları üret"e basın.
+Windows ve macOS'ta python.org kurulumu yeterlidir. Linux'ta `tkinter` eksikse:
+`sudo apt install python3-tk`.
+
 ## SVG nasıl çizilmeli?
 
 - Her şekil ayrı bir parçadır. Üst üste binen şekillerde sonra çizilen üst kata gelir.
