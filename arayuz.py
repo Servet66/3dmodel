@@ -64,6 +64,7 @@ class Arayuz(ttk.Frame):
         self.mesgul = self.bekleyen = False
         self.zamanlayici = None
         self.uretilen = None
+        self.ana_klasor = None                           # kullanıcının seçtiği yer
 
         self.sol_panel().grid(row=0, column=0, rowspan=2, sticky="ns", padx=(0, 20))
         self.tuval = tk.Canvas(self, bg=MAT, highlightthickness=2, highlightbackground=MAT,
@@ -154,12 +155,10 @@ class Arayuz(ttk.Frame):
 
         alt = ttk.Frame(p)
         alt.pack(side="bottom", fill="x")
-        ttk.Label(alt, text="Kaydedilecek klasör").pack(anchor="w")
+        ttk.Label(alt, text="Dosyaların kaydedileceği klasör").pack(anchor="w")
         self.klasor = ttk.Label(alt, style="Soluk.TLabel", wraplength=self.b(270))
         self.klasor.pack(anchor="w")
-        self.klasor_dugme = ttk.Button(alt, text="Klasörü değiştir", style="Metin.TButton",
-                                       command=self.klasor_sec)
-        self.klasor_dugme.pack(anchor="w", pady=(0, 10))
+        ttk.Button(alt, text="Klasör seç", command=self.klasor_sec).pack(fill="x", pady=(6, 14))
         self.uret_dugme = ttk.Button(alt, text="Baskı dosyalarını oluştur", style="Ana.TButton",
                                      command=self.uret)
         self.uret_dugme.pack(fill="x")
@@ -192,14 +191,21 @@ class Arayuz(ttk.Frame):
         yol = self.dosya.get()
         tur = Path(yol).suffix.lower()
         self.dosya_adi.config(text=Path(yol).name if yol else "Dosya seçilmedi")
-        self.klasor.config(text=self.cikti.get() or "Dosyanın yanına")
         for cerceve, goster in ((self.gorsel, yol and tur not in (".svg", ".svgz")),
                                 (self.pdf, tur == ".pdf")):
             cerceve.pack_forget()
             if goster:
                 cerceve.pack(fill="x", before=self.percin)
-        for dugme in (self.uret_dugme, self.klasor_dugme):
-            dugme.state(["!disabled" if yol else "disabled"])
+        self.uret_dugme.state(["!disabled" if yol else "disabled"])
+        self.cikti_guncelle()
+
+    def cikti_guncelle(self):
+        """Her çizim kendi alt klasörüne yazılır; aynı adlı dosyalar birbirini ezmez."""
+        yol = self.dosya.get()
+        if yol:
+            ana = Path(self.ana_klasor or Path(yol).parent)
+            self.cikti.set(str(ana / (Path(yol).stem + "_cikti")))
+        self.klasor.config(text=self.cikti.get() or self.ana_klasor or "Çizimin bulunduğu klasör")
 
     # ---- dosya seçimi
     def dosya_sec(self):
@@ -211,16 +217,16 @@ class Arayuz(ttk.Frame):
     def dosya_ayarla(self, yol):
         yol = Path(yol).resolve()
         self.dosya.set(str(yol))
-        self.cikti.set(str(yol.with_name(yol.stem + "_cikti")))
         self.alan["sayfa"].set("1")
         self.dosyaya_gore_goster()
         self.onizle()
 
     def klasor_sec(self):
-        yol = filedialog.askdirectory(title="Kaydedilecek klasörü seçin")
+        yol = filedialog.askdirectory(title="Dosyaların kaydedileceği klasörü seçin",
+                                      initialdir=self.ana_klasor)
         if yol:
-            self.cikti.set(yol)
-            self.klasor.config(text=yol)
+            self.ana_klasor = str(Path(yol))
+            self.cikti_guncelle()
 
     def klasor_ac(self):
         if sys.platform == "win32":
@@ -273,6 +279,8 @@ class Arayuz(ttk.Frame):
                     sonuc["kurgu"] = is_(ayar)
                 except s.Hata as e:
                     sonuc["hata"] = str(e)
+                except OSError as e:
+                    sonuc["hata"] = f"Klasöre yazılamadı, başka bir klasör seçin. ({e})"
                 except Exception as e:                   # pencere sessizce takılmasın
                     sonuc["hata"] = f"Beklenmeyen hata: {type(e).__name__}: {e}"
 
@@ -287,7 +295,7 @@ class Arayuz(ttk.Frame):
             self.uret_dugme.state(["!disabled"])
             self.kurgu = sonuc.get("kurgu", ([], []))
             if "hata" in sonuc:
-                self.yaz("Dosya işlenemedi", sonuc["hata"], hata=True)
+                self.yaz("İşlem tamamlanamadı", sonuc["hata"], hata=True)
             else:
                 satir = dict.fromkeys(tampon.getvalue().splitlines())    # yinelenenleri at
                 bitince("\n".join(x.partition(": ")[2] for x in satir

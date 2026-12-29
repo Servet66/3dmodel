@@ -576,6 +576,8 @@ def main(argv=None):
              s.percin_max, s.oto_percin, s.tabla, s.renk, s.sayfa)
     except Hata as e:
         sys.exit(f"HATA: {e}")
+    except OSError as e:
+        sys.exit(f"HATA: '{s.cikti}' klasörüne yazılamadı: {e}")
 
 
 if __name__ == "__main__":

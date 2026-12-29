@@ -96,3 +96,30 @@ def test_ture_gore_ayarlar(uyg, tmp_path):
     uyg.dosya_ayarla(tmp_path / "yok.pdf")
     bekle(uyg)
     assert uyg.pdf.winfo_ismapped()
+
+
+def test_cikti_klasoru_secilir_ve_korunur(uyg, tmp_path, monkeypatch):
+    hedef = tmp_path / "baskilar"
+    hedef.mkdir()
+    monkeypatch.setattr(arayuz.filedialog, "askdirectory", lambda **k: str(hedef))
+    uyg.klasor_sec()
+    assert uyg.klasor["text"] == str(hedef / "kol_cikti")
+    uyg.uret()
+    bekle(uyg)
+    assert (hedef / "kol_cikti/tabla_1.3mf").exists() and not (tmp_path / "kol_cikti").exists()
+    shutil.copy(ORNEK, tmp_path / "ikinci.svg")
+    uyg.dosya_ayarla(tmp_path / "ikinci.svg")
+    bekle(uyg)
+    assert uyg.cikti.get() == str(hedef / "ikinci_cikti")
+    monkeypatch.setattr(arayuz.filedialog, "askdirectory", lambda **k: "")   # vazgeçildi
+    uyg.klasor_sec()
+    assert uyg.ana_klasor == str(hedef)
+
+
+def test_yazilamayan_klasor(uyg, tmp_path):
+    (tmp_path / "dosya").write_text("")
+    uyg.ana_klasor = str(tmp_path / "dosya")
+    uyg.cikti_guncelle()
+    uyg.uret()
+    bekle(uyg)
+    assert "başka bir klasör seçin" in notlar(uyg)

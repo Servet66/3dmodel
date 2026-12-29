@@ -81,6 +81,7 @@ python arayuz.py
 Click the green mat or **Dosya seç** (Choose file). The mat shows the parts at real scale, with rivets as steel heads;
 point at a part to see its size and layer. The preview follows your settings as you type:
 **Genişlik** is the total width, **Parça kalınlığı** the part thickness, and **Eksik perçinleri ekle** adds missing rivets.
+Choose where to save with **Klasör seç** (Choose folder); each drawing gets its own `<name>_cikti` folder there.
 Then press **Baskı dosyalarını oluştur** (Create print files) and **Klasörü aç** (Open folder).
 
 From the command line:
@@ -232,6 +233,7 @@ python arayuz.py
 
 Yeşil mata veya **Dosya seç** düğmesine tıklayın. Mat, parçaları gerçek ölçüsüyle, perçinleri çelik başlarıyla gösterir;
 bir parçanın üstüne gelince boyutu ve katı yazar. Ayarları değiştirdikçe önizleme kendiliğinden yenilenir.
+**Klasör seç** ile kayıt yerini seçin; her çizim orada kendi `<ad>_cikti` klasörüne yazılır.
 Sonra **Baskı dosyalarını oluştur**'a ve **Klasörü aç**'a basın.
 
 ### Desteklenen dosyalar
